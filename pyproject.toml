@@ -1,0 +1,19 @@
+[project]
+name = "airbnb-ai-agent-team"
+version = "0.1.0"
+description = "Airbnb scenario with a team of AI agents that handle rebooking, refunds and safety escalations"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+airbnb-ai-agent-team = "airbnb_ai_agent_team:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
