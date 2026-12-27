@@ -28,4 +28,4 @@ uv run pytest
 
 ## How it is built
 
-The project uses [Spec Kit](https://github.com/github/spec-kit). Open Claude Code in this folder and work through `/speckit-constitution`, `/speckit-specify`, `/speckit-plan`, `/speckit-tasks` and `/speckit-implement`.
+The project uses [Spec Kit](https://github.com/github/spec-kit). Open Codex in this folder and work through `$speckit-constitution`, `$speckit-specify`, `$speckit-plan`, `$speckit-tasks` and `$speckit-implement`.
