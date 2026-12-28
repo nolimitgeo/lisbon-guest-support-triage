@@ -39,6 +39,14 @@ From the repository root, use this command to start the local stdio server. It a
 uv run --locked python -m airbnb_ai_agent_team.listings_server
 ```
 
+To register the server in Codex, run this from the repository root.
+
+```bash
+codex mcp add lisbon-guest-support -- uv --directory "$PWD" run --locked python -m airbnb_ai_agent_team.listings_server
+```
+
+The command saves the current repository path so Codex can launch the server and find both CSV exports from any working directory. If you move the checkout, update the registration from its new root. Run `codex mcp list` to check that `lisbon-guest-support` is enabled.
+
 ### MCP tool descriptions
 
 These are the descriptions exposed by the server’s MCP `list_tools` response.
