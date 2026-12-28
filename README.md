@@ -47,6 +47,14 @@ codex mcp add lisbon-guest-support -- uv --directory "$PWD" run --locked python 
 
 The command saves the current repository path so Codex can launch the server and find both CSV exports from any working directory. If you move the checkout, update the registration from its new root. Run `codex mcp list` to check that `lisbon-guest-support` is enabled.
 
+To register the server in Claude Code, run this from the repository root.
+
+```bash
+claude mcp add --transport stdio --scope local lisbon-guest-support -- uv --directory "$PWD" run --locked python -m airbnb_ai_agent_team.listings_server
+```
+
+This registration is private to your Claude Code configuration for this checkout. Open Claude Code in this project to use the tools. The command saves the current repository path so the server can find both CSV exports. If you move the checkout, register it again from its new root. Run `claude mcp list` from the project to check the connection.
+
 ### MCP tool descriptions
 
 These are the descriptions exposed by the server’s MCP `list_tools` response.
