@@ -25,6 +25,77 @@ The reviewed corpus has 34 rebookings, 20 refunds and six safety cases.
 
 See the [Spec Kit feature](specs/001-lisbon-ticket-triage/spec.md) and [case-by-case source review](specs/001-lisbon-ticket-triage/research.md).
 
+## Search Lisbon listings
+
+Run the local FastMCP server from the repository root with `uv run --locked python -m airbnb_ai_agent_team.listings_server`. The `search_open_listings` tool filters listings by dates, party size, bedrooms, availability, and the caller's nightly price cap. The `hold_booking` tool removes a listing from future searches in that server process. See the [search contract](specs/002-lisbon-listings-search/contracts/search-open-listings.md), [hold contract](specs/002-lisbon-listings-search/contracts/hold-booking.md), and [quickstart](specs/002-lisbon-listings-search/quickstart.md).
+
+The server also reads the Lisbon ticket export. `lookup_reservation` retrieves original booking details, including the total paid. `issue_refund` uses that same cap to record a simulated refund in memory. See the [reservation lookup contract](specs/002-lisbon-listings-search/contracts/lookup-reservation.md) and [simulated refund contract](specs/002-lisbon-listings-search/contracts/issue-refund.md).
+
+## Run the MCP server
+
+From the repository root, use this command to start the local stdio server. It also works as the launch command in a stdio MCP client configuration.
+
+```bash
+uv run --locked python -m airbnb_ai_agent_team.listings_server
+```
+
+### MCP tool descriptions
+
+These are the descriptions exposed by the server’s MCP `list_tools` response.
+
+#### `handoff_to_safety_agent`
+
+```text
+Call this tool first when any safety signal appears.
+
+Returns a simulated with-human status only. No person is contacted,
+no real ticket is routed, and no verified handoff is recorded.
+```
+
+#### `hold_booking`
+
+```text
+Place an available listing on hold in the local server inventory.
+
+This tool must never be called on a safety ticket before handoff_to_safety_agent.
+The live safety agent decides any booking action after handoff.
+A simulated handoff does not authorize a hold.
+```
+
+#### `issue_refund`
+
+```text
+Record one simulated EUR refund for a local ticket ID.
+
+This tool cannot run on a safety ticket before handoff_to_safety_agent.
+The live safety agent decides any refund after handoff. This server
+cannot verify handoff, so safety-routed tickets remain blocked even
+after a simulated handoff.
+```
+
+#### `lookup_reservation`
+
+```text
+Look up original booking details and the EUR total paid by Lisbon ticket ID.
+```
+
+#### `message_host`
+
+```text
+Log a simulated message for a host from the local exports. No message is sent.
+```
+
+#### `search_open_listings`
+
+```text
+Search the local inventory for available listings within a nightly EUR cap.
+
+Use YYYY-MM-DD dates with checkout after check-in. Party size must
+be positive and bedrooms is a nonnegative minimum.
+```
+
+The handoff tool returns `simulated_with_human` without recording a verified handoff. The caller enforces the hold safety rule because `hold_booking` receives only a listing ID and cannot check ticket or handoff state. `issue_refund` blocks tickets classified as safety even after a simulated handoff.
+
 ## Setup
 
 Needs [uv](https://docs.astral.sh/uv/) and Git. uv installs the right Python version if it is missing.

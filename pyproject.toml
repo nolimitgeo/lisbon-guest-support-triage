@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Airbnb scenario with a team of AI agents that handle rebooking, refunds and safety escalations"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastmcp>=3,<4",
+]
 
 [project.scripts]
 airbnb-ai-agent-team = "airbnb_ai_agent_team:cli"
