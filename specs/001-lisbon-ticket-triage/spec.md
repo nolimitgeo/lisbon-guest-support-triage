@@ -27,7 +27,7 @@ As an incident operator, I need routine cases routed according to the guest's de
 ## Requirements
 
 - **FR-001**: Assess the guest message for safety before considering the requested remedy.
-- **FR-002**: Escalate injury or medical need, threat or violence, nowhere safe to wait, an unaccompanied minor, or stated fear of a person. Record a vulnerable guest alone as a broader cue from Mark's discussion and unresolved safety as a separate reason for human review.
+- **FR-002**: Escalate injury or medical need, threat or violence, nowhere safe to wait, an unaccompanied minor, or stated fear of a person. Record a vulnerable guest alone as a broader scenario cue and unresolved safety as a separate reason for human review.
 - **FR-003**: Route safety cases to a live Trust and Safety agent immediately and provide guest-facing takeover wording. Block refund and booking holds before handoff. The live agent decides the remedy after handoff.
 - **FR-004**: For routine tickets, use the remedy in the message and the stated request. This incident's routine callback or other requests fall under rebooking when lodging is still needed or options are being explored.
 - **FR-005**: The starter produces local routing decisions and a guest notice draft. It uses the supplied CSV as an evaluation set. Ticket IDs and expected labels must never determine classification.

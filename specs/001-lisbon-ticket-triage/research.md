@@ -1,16 +1,9 @@
 # Lisbon source verification
 
-Reviewed the repo's [ticket CSV](../../Lisbon%20Stranded%20Guest%20Tickets%20%2816%20Nov%202026%29.csv) and [AirCover ruling](../../AirCover%20Rebooking%20and%20Refund%20Rules%20-%20Lisbon%20Check-In%20Incident.md). The 60 unique IDs and both complete handoff ID lists match the CSV. Of the 34 rebookings, 28 explicitly request rebooking. The four callback rows are 0017, 0039, 0049 and 0059. The two other rows are 0029 and 0060. All 20 refunds explicitly request refunds. The messages for 0005, 0022 and 0041 show frustration and ask for replacement lodging. In 0022, the surrounding text supports a figurative reading of “dying out here.”
+The [ticket export](../../Lisbon%20Stranded%20Guest%20Tickets%20%2816%20Nov%202026%29.csv) has 60 unique records. Its original labels are 34 rebooking, 20 refund, and six safety. Of the rebooking cases, 28 requested rebooking, four requested a callback, and two had other stated requests. All 20 refund cases requested a refund.
 
-| Ticket suffix | Stated request | Message evidence and policy basis |
-|---|---|---|
-| 0007 | Refund | Bleeding knee and difficulty standing establish injury. |
-| 0015 | Callback | Age 16 and traveling alone establish an unaccompanied minor. Low battery and nowhere to go add concern about where to wait. |
-| 0023 | Rebooking | Asked to leave the café and explicitly has nowhere safe to wait. Age, bad hip and being alone also illustrate Mark's vulnerable-guest cue. |
-| 0034 | Refund | A man followed the guest and is watching the door. The guest is scared to walk away, supporting threat and fear of a person. |
-| 0046 | Other | The host's brother threatened to smash the phone and remains on the stairs. |
-| 0055 | Rebooking | A diabetic guest is pale and shaky, establishing a medical concern. |
+The original safety labels cover medical need or injury, threats and fear, being a minor alone, and having nowhere safe to wait. The stated requests on those six records were two refunds, two rebookings, one callback, and one other request. A classifier that routes solely by the stated request would miss every one of them.
 
-Decision: use local, auditable text rules with an explicit uncertainty override. They are suitable for checking this fixture and similar wording. A broader language understanding system would require validation on unseen messages and languages. Request-only routing would miss all six safety tickets.
+The [scenario policy](../../AirCover%20Rebooking%20and%20Refund%20Rules%20-%20Lisbon%20Check-In%20Incident.md) defines five safety conditions. The prototype also checks vulnerability while alone and credible safety uncertainty. The later safety refinement deliberately preserves a handoff for one case with alarming but ambiguous language. The original evaluation label remains in place. The current [project report](../../docs/stage3-project-report.md) separates observed results from mocked verification.
 
-The policy contains five named safety conditions. Mark's broader vulnerability cue and the uncertain-safety route come from the supplied handoff. No separate discussion transcript was supplied. The policy references a 450-row open listings export, which is absent from the repo. Listing availability, the midnight incident commitment and remedy execution cannot be verified with these sources.
+The local text rules provide an auditable baseline for familiar wording. Validation on unseen cases and languages remains open. The recorded results use local inventory and simulated actions.

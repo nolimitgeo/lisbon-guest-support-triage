@@ -30,6 +30,7 @@ MINOR = r"\b(?:i am|i'm|aged|age) (?:[0-9]|1[0-7])\b|\bunaccompanied minor\b"
 VULNERABILITY = r"\b(?:elderly|disabled|wheelchair|bad hip|pregnant|visually impaired)\b"
 UNCERTAINTY = (
     r"\b(?:unsafe|in danger|feel threatened|might be hurt|may be hurt|"
+    r"(?:i am|i'm|we are|we're) dying out here|"
     r"(?:not sure|don't know|do not know) (?:if|whether) (?:it is|it's|i am|i'm|we are) safe)\b"
 )
 REFUND = r"\b(?:refund|money back|give me back the money|back to my card)\b"

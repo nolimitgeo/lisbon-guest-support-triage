@@ -14,3 +14,7 @@ dist/
 
 # macOS
 .DS_Store
+
+# Local Lisbon simulation journals and reports
+/.lisbon-runs/
+/Lisbon Stranded Guest Tickets (16 Nov 2026) - Stage 3.csv

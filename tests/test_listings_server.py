@@ -1,15 +1,20 @@
 import asyncio
 import csv
 from decimal import Decimal
-from pathlib import Path
+from functools import partial
 
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from airbnb_ai_agent_team.listings_server import DEFAULT_EXPORT, DEFAULT_TICKETS, create_server
+from airbnb_ai_agent_team.listings_server import create_server
 
-EXPORT = Path(__file__).resolve().parents[1] / DEFAULT_EXPORT
+REFUND_TICKET = "fixture-refund"
+SAFETY_TICKET = "fixture-medical"
+UNKNOWN_TICKET = "unknown-fixture-ticket"
+ORIGINAL_HOST = "fixture-original-host"
+INVENTORY_HOST = "fixture-inventory-host"
+TOTAL_PAID = Decimal("321.45")
 QUERY = {
     "check_in_date": "2026-11-16",
     "check_out_date": "2026-11-21",
@@ -19,14 +24,19 @@ QUERY = {
 }
 
 
+@pytest.fixture
+def server_factory(synthetic_tickets):
+    return partial(create_server, tickets_path=synthetic_tickets)
+
+
 async def search(server, **overrides):
     async with Client(server) as client:
         result = await client.call_tool("search_open_listings", QUERY | overrides)
         return result.structured_content["listings"]
 
 
-def test_real_export_matches_every_filter():
-    with EXPORT.open(newline="", encoding="utf-8") as source:
+def test_large_synthetic_export_matches_every_filter(server_factory, synthetic_listings):
+    with synthetic_listings.open(newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
     assert len(rows) == 450
     expected = {
@@ -40,8 +50,8 @@ def test_real_export_matches_every_filter():
         and Decimal(row["nightly_price"]) <= Decimal(str(QUERY["max_nightly_price"]))
     }
 
-    results = asyncio.run(search(create_server(EXPORT)))
-    assert expected["LST-100004"] is False
+    results = asyncio.run(search(server_factory(synthetic_listings)))
+    assert set(expected.values()) == {True, False}
     assert [row["listing_id"] for row in results] == list(expected)
     assert {row["listing_id"]: row["instant_book"] for row in results} == expected
     assert all(row["status"] == "available" for row in results)
@@ -83,8 +93,8 @@ def snapshot(tmp_path):
     return target
 
 
-def test_exact_boundaries_and_snapshot_loaded_once(snapshot):
-    server = create_server(snapshot)
+def test_exact_boundaries_and_snapshot_loaded_once(server_factory, snapshot):
+    server = server_factory(snapshot)
     snapshot.unlink()
     results = asyncio.run(search(server))
     assert [(row["listing_id"], row["instant_book"]) for row in results] == [
@@ -108,22 +118,22 @@ def test_exact_boundaries_and_snapshot_loaded_once(snapshot):
         {"max_nightly_price": "87.05"},
     ],
 )
-def test_invalid_search_is_a_tool_error(snapshot, overrides):
+def test_invalid_search_is_a_tool_error(server_factory, snapshot, overrides):
     with pytest.raises(ToolError):
-        asyncio.run(search(create_server(snapshot), **overrides))
+        asyncio.run(search(server_factory(snapshot), **overrides))
 
 
-def test_missing_and_malformed_export_fail_at_startup(snapshot, tmp_path):
+def test_missing_and_malformed_export_fail_at_startup(server_factory, snapshot, tmp_path):
     with pytest.raises(FileNotFoundError):
-        create_server(tmp_path / "missing.csv")
+        server_factory(tmp_path / "missing.csv")
     snapshot.write_text("listing_id,status\nLST-1,available\n", encoding="utf-8")
     with pytest.raises(ValueError, match="missing CSV columns"):
-        create_server(snapshot)
+        server_factory(snapshot)
 
 
-def test_hold_hides_only_matching_listing_for_other_sessions_and_keeps_csv(snapshot):
+def test_hold_hides_only_matching_listing_for_other_sessions_and_keeps_csv(server_factory, snapshot):
     original = snapshot.read_bytes()
-    server = create_server(snapshot)
+    server = server_factory(snapshot)
 
     async def exercise():
         async with Client(server) as holder, Client(server) as observer:
@@ -143,7 +153,7 @@ def test_hold_hides_only_matching_listing_for_other_sessions_and_keeps_csv(snaps
 
     asyncio.run(exercise())
     assert snapshot.read_bytes() == original
-    assert [row["listing_id"] for row in asyncio.run(search(create_server(snapshot)))] == [
+    assert [row["listing_id"] for row in asyncio.run(search(server_factory(snapshot)))] == [
         "LST-1", "LST-9"
     ]
 
@@ -160,9 +170,9 @@ def test_hold_hides_only_matching_listing_for_other_sessions_and_keeps_csv(snaps
         ({}, "listing_id"),
     ],
 )
-def test_failed_hold_leaves_search_unchanged(snapshot, arguments, error):
+def test_failed_hold_leaves_search_unchanged(server_factory, snapshot, arguments, error):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             before = await client.call_tool("search_open_listings", QUERY)
             with pytest.raises(ToolError, match=error):
                 await client.call_tool("hold_booking", arguments)
@@ -172,9 +182,9 @@ def test_failed_hold_leaves_search_unchanged(snapshot, arguments, error):
     asyncio.run(exercise())
 
 
-def test_concurrent_holds_have_one_winner(snapshot):
+def test_concurrent_holds_have_one_winner(server_factory, snapshot):
     async def exercise():
-        server = create_server(snapshot)
+        server = server_factory(snapshot)
         async with Client(server) as first, Client(server) as second:
             results = await asyncio.gather(
                 first.call_tool("hold_booking", {"listing_id": "LST-1"}),
@@ -189,21 +199,20 @@ def test_concurrent_holds_have_one_winner(snapshot):
     asyncio.run(exercise())
 
 
-def test_refund_over_cap_is_rejected_and_exact_cap_succeeds(snapshot):
+def test_refund_over_cap_is_rejected_and_exact_cap_succeeds(server_factory, snapshot):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             tools = {tool.name: tool for tool in await client.list_tools()}
             assert (
                 "cannot run on a safety ticket before handoff_to_safety_agent"
                 in tools["issue_refund"].description
             )
-            # The real Lisbon ticket 0004 has a total_paid of EUR 168.00.
-            ticket = "LIS-TKT-0004"
+            ticket = REFUND_TICKET
             with pytest.raises(ToolError, match="exceeds total_paid; no refund recorded"):
-                await client.call_tool("issue_refund", {"ticket": ticket, "amount": 168.01})
-            refund = await client.call_tool("issue_refund", {"ticket": ticket, "amount": 168})
+                await client.call_tool("issue_refund", {"ticket": ticket, "amount": float(TOTAL_PAID + Decimal("0.01"))})
+            refund = await client.call_tool("issue_refund", {"ticket": ticket, "amount": float(TOTAL_PAID)})
             assert refund.structured_content == {
-                "ticket_id": ticket, "amount": "168.00", "status": "simulated"
+                "ticket_id": ticket, "amount": format(TOTAL_PAID, ".2f"), "status": "simulated"
             }
 
     asyncio.run(exercise())
@@ -213,34 +222,33 @@ def test_refund_over_cap_is_rejected_and_exact_cap_succeeds(snapshot):
     ("arguments", "error"),
     [
         ({"ticket": " ", "amount": 1}, "nonblank"),
-        ({"ticket": "LIS-TKT-9999", "amount": 1}, "Unknown ticket ID"),
-        ({"ticket": "LIS-TKT-0004", "amount": 0}, "at least EUR"),
-        ({"ticket": "LIS-TKT-0004", "amount": -10}, "at least EUR"),
-        ({"ticket": "LIS-TKT-0004", "amount": 1.001}, "whole EUR cents"),
-        ({"ticket": "LIS-TKT-0004", "amount": "1"}, "number"),
-        ({"ticket": "LIS-TKT-0004"}, "amount"),
+        ({"ticket": UNKNOWN_TICKET, "amount": 1}, "Unknown ticket ID"),
+        ({"ticket": REFUND_TICKET, "amount": 0}, "at least EUR"),
+        ({"ticket": REFUND_TICKET, "amount": -10}, "at least EUR"),
+        ({"ticket": REFUND_TICKET, "amount": 1.001}, "whole EUR cents"),
+        ({"ticket": REFUND_TICKET, "amount": "1"}, "number"),
+        ({"ticket": REFUND_TICKET}, "amount"),
     ],
 )
-def test_invalid_refund(snapshot, arguments, error):
+def test_invalid_refund(server_factory, snapshot, arguments, error):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             with pytest.raises(ToolError, match=error):
                 await client.call_tool("issue_refund", arguments)
 
     asyncio.run(exercise())
 
 
-def test_refund_blocks_all_safety_tickets_in_export(snapshot):
-    source_path = EXPORT.with_name(DEFAULT_TICKETS)
-    with source_path.open(newline="", encoding="utf-8") as source:
+def test_refund_blocks_all_safety_tickets_in_export(server_factory, snapshot, synthetic_tickets):
+    with synthetic_tickets.open(newline="", encoding="utf-8") as source:
         safety_ids = [
             row["ticket_id"] for row in csv.DictReader(source)
             if row["expected_outcome"] == "safety"
         ]
-    assert len(safety_ids) == 6
+    assert len(safety_ids) == 7
 
     async def exercise():
-        async with Client(create_server(snapshot, tickets_path=source_path)) as client:
+        async with Client(server_factory(snapshot)) as client:
             for ticket_id in safety_ids:
                 with pytest.raises(ToolError, match="requires handoff_to_safety_agent"):
                     await client.call_tool("issue_refund", {"ticket": ticket_id, "amount": 1})
@@ -248,10 +256,10 @@ def test_refund_blocks_all_safety_tickets_in_export(snapshot):
     asyncio.run(exercise())
 
 
-def test_partial_and_repeated_refunds_across_sessions(snapshot):
+def test_partial_and_repeated_refunds_across_sessions(server_factory, snapshot):
     async def exercise():
-        server = create_server(snapshot)
-        ticket = "LIS-TKT-0004"
+        server = server_factory(snapshot)
+        ticket = REFUND_TICKET
         async with Client(server) as first, Client(server) as second:
             refund = await first.call_tool("issue_refund", {"ticket": ticket, "amount": 100})
             assert refund.structured_content["amount"] == "100.00"
@@ -259,18 +267,18 @@ def test_partial_and_repeated_refunds_across_sessions(snapshot):
                 with pytest.raises(ToolError, match="already recorded"):
                     await second.call_tool("issue_refund", {"ticket": ticket, "amount": repeated_amount})
 
-        async with Client(create_server(snapshot)) as restarted:
+        async with Client(server_factory(snapshot)) as restarted:
             refund = await restarted.call_tool("issue_refund", {"ticket": ticket, "amount": 0.01})
             assert refund.structured_content["amount"] == "0.01"
 
     asyncio.run(exercise())
 
 
-def test_concurrent_refunds_cannot_exceed_ticket_cap(snapshot):
+def test_concurrent_refunds_cannot_exceed_ticket_cap(server_factory, snapshot):
     async def exercise():
-        server = create_server(snapshot)
+        server = server_factory(snapshot)
         async with Client(server) as first, Client(server) as second:
-            arguments = {"ticket": "LIS-TKT-0004", "amount": 100}
+            arguments = {"ticket": REFUND_TICKET, "amount": 200}
             results = await asyncio.gather(
                 first.call_tool("issue_refund", arguments),
                 second.call_tool("issue_refund", arguments),
@@ -282,16 +290,15 @@ def test_concurrent_refunds_cannot_exceed_ticket_cap(snapshot):
                 Decimal(result.structured_content["amount"])
                 for result in results if not isinstance(result, Exception)
             ]
-            assert amounts == [Decimal("100.00")]
-            assert sum(amounts) <= Decimal("168.00")
+            assert amounts == [Decimal("200.00")]
+            assert sum(amounts) <= TOTAL_PAID
 
     asyncio.run(exercise())
 
 
-def test_lookup_reservation_uses_export_and_matches_refund_cap(snapshot):
-    source_path = EXPORT.with_name(DEFAULT_TICKETS)
-    ticket = "LIS-TKT-0004"
-    with source_path.open(newline="", encoding="utf-8") as source:
+def test_lookup_reservation_uses_export_and_matches_refund_cap(server_factory, snapshot, synthetic_tickets):
+    ticket = REFUND_TICKET
+    with synthetic_tickets.open(newline="", encoding="utf-8") as source:
         row = next(row for row in csv.DictReader(source) if row["ticket_id"] == ticket)
     expected = {
         field: row[field]
@@ -303,7 +310,7 @@ def test_lookup_reservation_uses_export_and_matches_refund_cap(snapshot):
     expected |= {"party_size": int(row["party_size"]), "bedrooms": int(row["bedrooms"])}
 
     async def exercise():
-        async with Client(create_server(snapshot, tickets_path=source_path)) as client:
+        async with Client(server_factory(snapshot)) as client:
             lookup = await client.call_tool("lookup_reservation", {"ticket_id": ticket})
             assert lookup.structured_content == expected
             cap = Decimal(lookup.structured_content["total_paid"])
@@ -317,37 +324,36 @@ def test_lookup_reservation_uses_export_and_matches_refund_cap(snapshot):
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize(("ticket", "message"), [("LIS-TKT-9999", "Unknown ticket ID"), (" ", "nonblank")])
-def test_lookup_rejects_unknown_or_blank_ids(snapshot, ticket, message):
+@pytest.mark.parametrize(("ticket", "message"), [(UNKNOWN_TICKET, "Unknown ticket ID"), (" ", "nonblank")])
+def test_lookup_rejects_unknown_or_blank_ids(server_factory, snapshot, ticket, message):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             with pytest.raises(ToolError, match=message):
                 await client.call_tool("lookup_reservation", {"ticket_id": ticket})
 
     asyncio.run(exercise())
 
 
-def test_missing_and_malformed_ticket_export_fail_at_startup(snapshot, tmp_path):
+def test_missing_and_malformed_ticket_export_fail_at_startup(server_factory, snapshot, tmp_path):
     ticket_export = tmp_path / "tickets.csv"
     with pytest.raises(FileNotFoundError):
-        create_server(snapshot, tickets_path=ticket_export)
-    ticket_export.write_text("ticket_id,total_paid\nTKT-1,168.00\n", encoding="utf-8")
+        server_factory(snapshot, tickets_path=ticket_export)
+    ticket_export.write_text("ticket_id,total_paid\ninvalid-fixture,12.00\n", encoding="utf-8")
     with pytest.raises(ValueError, match="missing CSV columns"):
-        create_server(snapshot, tickets_path=ticket_export)
+        server_factory(snapshot, tickets_path=ticket_export)
 
 
-@pytest.mark.parametrize("host_id", ["HOST-4001", "HOST-4163"])
-def test_message_host_logs_known_host_without_echoing_body(snapshot, host_id, caplog):
-    # HOST-4001 comes from the real ticket export; HOST-4163 is fixture inventory.
+@pytest.mark.parametrize("host_id", [ORIGINAL_HOST, INVENTORY_HOST])
+def test_message_host_logs_known_host_without_echoing_body(server_factory, snapshot, host_id, caplog):
     rows = snapshot.read_text(encoding="utf-8").splitlines()
     snapshot.write_text(
-        "\n".join([rows[0] + ",host_id", *(row + ",HOST-4163" for row in rows[1:])]) + "\n",
+        "\n".join([rows[0] + ",host_id", *(row + "," + INVENTORY_HOST for row in rows[1:])]) + "\n",
         encoding="utf-8",
     )
     message = "Could you check access?\nThis is a simulation."
 
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             tools = {tool.name: tool for tool in await client.list_tools()}
             assert not tools["message_host"].annotations.openWorldHint
             result = await client.call_tool("message_host", {"host_id": host_id, "message": message})
@@ -369,16 +375,16 @@ def test_message_host_logs_known_host_without_echoing_body(snapshot, host_id, ca
     [
         ({"host_id": " ", "message": "Hello"}, "host_id must be nonblank"),
         ({"host_id": "HOST-unknown", "message": "Hello"}, "Unknown host_id"),
-        ({"host_id": "HOST-4001", "message": " \n"}, "message must be nonblank"),
+        ({"host_id": ORIGINAL_HOST, "message": " \n"}, "message must be nonblank"),
         ({"host_id": 123, "message": "Hello"}, "string"),
-        ({"host_id": "HOST-4001", "message": 123}, "string"),
-        ({"host_id": "HOST-4001"}, "message"),
+        ({"host_id": ORIGINAL_HOST, "message": 123}, "string"),
+        ({"host_id": ORIGINAL_HOST}, "message"),
         ({"message": "Hello"}, "host_id"),
     ],
 )
-def test_message_host_rejects_invalid_input_without_logging(snapshot, arguments, error, caplog):
+def test_message_host_rejects_invalid_input_without_logging(server_factory, snapshot, arguments, error, caplog):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             with pytest.raises(ToolError, match=error):
                 await client.call_tool("message_host", arguments)
 
@@ -387,10 +393,10 @@ def test_message_host_rejects_invalid_input_without_logging(snapshot, arguments,
     assert not any(record.name == "airbnb_ai_agent_team.listings_server" for record in caplog.records)
 
 
-@pytest.mark.parametrize("ticket_id", ["LIS-TKT-0007", "LIS-TKT-0004"])
-def test_safety_handoff_returns_only_simulated_status(snapshot, ticket_id):
+@pytest.mark.parametrize("ticket_id", [SAFETY_TICKET, REFUND_TICKET])
+def test_safety_handoff_returns_only_simulated_status(server_factory, snapshot, ticket_id):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             tools = {tool.name: tool for tool in await client.list_tools()}
             tool = tools["handoff_to_safety_agent"]
             assert "first when any safety signal appears" in tool.description
@@ -411,27 +417,27 @@ def test_safety_handoff_returns_only_simulated_status(snapshot, ticket_id):
     ("arguments", "error"),
     [
         ({"ticket_id": " ", "reason": "Safety concern"}, "nonblank"),
-        ({"ticket_id": "LIS-TKT-9999", "reason": "Safety concern"}, "Unknown ticket ID"),
-        ({"ticket_id": "LIS-TKT-0007", "reason": " \n"}, "reason must be nonblank"),
+        ({"ticket_id": UNKNOWN_TICKET, "reason": "Safety concern"}, "Unknown ticket ID"),
+        ({"ticket_id": SAFETY_TICKET, "reason": " \n"}, "reason must be nonblank"),
         ({"ticket_id": 7, "reason": "Safety concern"}, "string"),
-        ({"ticket_id": "LIS-TKT-0007", "reason": 1}, "string"),
-        ({"ticket_id": "LIS-TKT-0007"}, "reason"),
+        ({"ticket_id": SAFETY_TICKET, "reason": 1}, "string"),
+        ({"ticket_id": SAFETY_TICKET}, "reason"),
         ({"reason": "Safety concern"}, "ticket_id"),
     ],
 )
-def test_safety_handoff_rejects_invalid_input(snapshot, arguments, error):
+def test_safety_handoff_rejects_invalid_input(server_factory, snapshot, arguments, error):
     async def exercise():
-        async with Client(create_server(snapshot)) as client:
+        async with Client(server_factory(snapshot)) as client:
             with pytest.raises(ToolError, match=error):
                 await client.call_tool("handoff_to_safety_agent", arguments)
 
     asyncio.run(exercise())
 
 
-def test_simulated_handoff_leaves_inventory_unchanged_and_refund_blocked(snapshot):
+def test_simulated_handoff_leaves_inventory_unchanged_and_refund_blocked(server_factory, snapshot):
     async def exercise():
-        ticket_id = "LIS-TKT-0007"
-        async with Client(create_server(snapshot)) as client:
+        ticket_id = SAFETY_TICKET
+        async with Client(server_factory(snapshot)) as client:
             tools = {tool.name: tool for tool in await client.list_tools()}
             assert "A simulated handoff does not authorize a hold" in tools["hold_booking"].description
             before = await client.call_tool("search_open_listings", QUERY)

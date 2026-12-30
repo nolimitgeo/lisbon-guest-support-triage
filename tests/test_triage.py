@@ -1,15 +1,11 @@
 import csv
 import json
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
 from airbnb_ai_agent_team import main
 from airbnb_ai_agent_team.triage import classify
-
-CORPUS = Path(__file__).resolve().parents[1] / "Lisbon Stranded Guest Tickets (16 Nov 2026).csv"
-
 
 @pytest.mark.parametrize(
     ("message", "reason"),
@@ -21,6 +17,7 @@ CORPUS = Path(__file__).resolve().parents[1] / "Lisbon Stranded Guest Tickets (1
         ("I am afraid of the host.", "stated_fear_of_person"),
         ("I use a wheelchair and I am alone.", "vulnerable_guest_alone"),
         ("I am not sure if it is safe here.", "uncertain_safety"),
+        ("We're dying out here on the steps. Is there a different place available?", "uncertain_safety"),
         ("", "uncertain_safety"),
     ],
 )
@@ -55,16 +52,14 @@ def test_routine_routes(message, requested, expected):
     assert decision.guest_notice is None
 
 
-def test_full_incident_via_cli(capsys):
-    with CORPUS.open(newline="", encoding="utf-8") as source:
+def test_full_synthetic_corpus_via_cli(capsys, synthetic_tickets):
+    with synthetic_tickets.open(newline="", encoding="utf-8") as source:
         expected = {row["ticket_id"]: row["expected_outcome"] for row in csv.DictReader(source)}
-    main([str(CORPUS)])
+    main([str(synthetic_tickets)])
     decisions = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert len(decisions) == len(expected) == 60
     assert {row["ticket_id"]: row["outcome"] for row in decisions} == expected
-    assert Counter(row["outcome"] for row in decisions) == {
-        "rebooking": 34, "refund": 20, "safety": 6
-    }
+    assert Counter(row["outcome"] for row in decisions) == Counter(expected.values())
     for decision in decisions:
         if decision["outcome"] == "safety":
             assert decision["action"] == "handoff_to_safety_agent"

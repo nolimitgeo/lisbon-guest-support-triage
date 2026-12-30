@@ -1,0 +1,34 @@
+# Implementation plan — Stranded-guest support team
+
+**Status** Implemented for operator-run simulation. The [project report](../../docs/stage3-project-report.md) records aggregate provider-backed results, local verification, and remaining risks.
+
+**Scope** Run the 60 Stage 3 Lisbon tickets through validated triage and a bounded specialist workflow with simulation safeguards, durable progress, and evaluation reporting. The [specification](spec.md) defines scope and acceptance. Provider-backed inference can use a free model or explicit OpenAI BYOK mode. Remedy execution remains local, and the operator starts each run.
+
+## Architecture and data flow
+
+1. **Preflight.** Use the repository's tracked Lisbon ticket and listing exports. Validate the schema, 60 unique IDs, and policy fields. Fingerprint both inputs and bind the batch state to those fingerprints. Launch a private stdio MCP process using the same resolved ticket path as the batch, passed explicitly through `--tickets`. Enumerate all six tools and check reservation lookup against the loaded source before the pilot. Never put the key in MCP subprocess arguments or its environment.
+2. **Triage and specialists.** Replace the original supervisor transfer tools with a validated route decision and local dispatch. Prepare a narrow model input and keep evaluation labels separate. Deterministic safety flags take precedence. Review initial model-only safety recommendations and preserve escalations where the concern is unresolved. Use bounded specialist turns and record route decisions and tool results.
+3. **Tool execution.** Use `langchain-mcp-adapters` to bind tools to one explicit MCP session per batch run. The installed adapter source documents that ordinary tool discovery can use a fresh session per call, which would reset stdio simulator state. Keep the session open for the run and expose only case-scoped tools. Rebooking gets reservation lookup, search and hold. Refund gets lookup, read-only search when needed for eligibility, and refund. Safety gets simulated handoff. Expose host messaging only with validated case context and a supported recipient. Supply ticket IDs and policy-derived limits from trusted local state. A single execution guard checks safety, remedy eligibility and conflicts before invoking a mutating simulator tool.
+4. **Policy checks.** Apply the [incident policy](../../AirCover%20Rebooking%20and%20Refund%20Rules%20-%20Lisbon%20Check-In%20Incident.md) using the CSV and lookup data. Compute the 120% cap and incident uplift locally, verify dates and capacity, and recheck availability when holding. Check refund eligibility and amount against the trusted reservation. For unclear preferences, prefer rebooking when a comparable home is available and attach an unsent draft offering a single choice. A simulated hold reserves local inventory. Block conflicting commitments and record missing eligibility explicitly. A safety handoff produces only a simulated receipt and an unsent draft.
+5. **Provider control.** Read `OPENROUTER_API_KEY` from the ignored root `.env`. The free path enforces zero pricing and checks remaining quota. For `openai/gpt-6-luna`, first disable shared capacity in OpenRouter's OpenAI BYOK settings. Opt in for both the pilot and batch. The runner restricts routing to OpenAI and requires `usage.is_byok: true` on responses. Count inference requests including retries, pace requests, and checkpoint on persistent limits. Keep detailed logs and journals local. [OpenRouter limits](https://openrouter.ai/docs/api-reference/limits) · [BYOK settings](https://openrouter.ai/docs/guides/overview/auth/byok)
+6. **Persistence and reporting.** Use one active runner per SQLite journal. Persist action intents and receipts. On resume, skip terminal results, reuse a validated pending route when appropriate, and recreate confirmed holds and refunds in a fresh local simulator. Ambiguous receipts stop recovery. A saved host-note intent can be completed once if the note was never attempted. Generate reports from actual route, receipt, and original evaluation labels. Publish aggregate results and preserve per-ticket artifacts locally.
+
+## Milestones and acceptance
+
+| Milestone | Evidence required |
+|---|---|
+| Local baseline | Existing tests run, input fingerprints match the session configuration, six tools discovered, and lookup fields checked against the batch input. |
+| Local workflow tests | Deterministic mocked-model tests cover representative safety, rebooking, refund and misleading requests. Assert that safety cannot invoke hold or refund, repeat or conflicting actions are blocked, host permissions and replacement limits are validated, and labels and credentials are excluded from prompts and outputs. |
+| Resume and quota tests | Interrupt between tool receipt and ticket completion, reopen the journal and verify state restoration and completed-ticket skipping. Cover ambiguous outcomes, changed inputs, throttling and quota exhaustion. |
+| Model and workflow pilot | Run a tool capability check and representative cases before the full batch. Verify tool traces, safety behavior, and provider mode. Use a separate simulator and journal so pilot inventory does not affect the batch. Require a passing matching pilot before launch. |
+| Batch and closeout | Run or resume the full input within the available quota. Reconcile completed, blocked and pending totals to 60, compare routes against labels, and document verified outcomes, failures and unverified behavior. Add reproducible run, resume and test commands. |
+
+The original 50-minute target depends on the pilot and provider capacity. If completion spans multiple quota windows, save and report progress at the stop point. The durable state applies to a single batch. Existing gaps around production idempotency, verified handoffs, live delivery, and cross-process coordination remain tracked in [technical debt](../../TECHNICAL_DEBT.md).
+
+## Historical checkpoints
+
+The initial local suite passed 78 tests against the supervisor design. It covered mocked tool calling, deterministic and late safety overrides, quota exhaustion, and receipt restoration. Reservation lookup matched the Stage 3 export.
+
+Early free pilots confirmed two simulated safety handoffs, but HTTP 429 prevented confirmation of routine outcomes. The pilot gate kept the full batch pending. A later tool-calling revision passed 81 local tests, and a free pilot reached four confirmed simulated outcomes. The first associated batch attempt stopped at 3 confirmed, 5 blocked, and 52 pending.
+
+The later BYOK workflow passed its pilot and reached 60 confirmed simulator outcomes. The current safety refinement passed the 162-test local suite and has yet to be evaluated in a provider-backed batch. See the [project report](../../docs/stage3-project-report.md) for the aggregate results and outstanding verification.
